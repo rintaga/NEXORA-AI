@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NEXORA AI</string>
+    <string name="title_projects">Projects</string>
+    <string name="title_memory">Memory</string>
+    <string name="title_settings">Pengaturan AI</string>
+    <string name="title_code_assistant">Code Assistant</string>
+    <string name="hint_message">Ketik pesan untuk NEXORA AI...</string>
+    <string name="drawer_open">Buka navigasi</string>
+    <string name="drawer_close">Tutup navigasi</string>
+    <string name="new_chat">Percakapan Baru</string>
+    <string name="web_search_label">Web Search</string>
+    <string name="load_older">Muat pesan lebih lama</string>
+    <string name="api_key_missing">API Key belum diatur. Buka Pengaturan AI untuk memasukkan API Key Anda.</string>
+</resources>

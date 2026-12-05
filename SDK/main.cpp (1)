@@ -1,0 +1,166 @@
+/*
+ * GTABridge sender (AML mod, GTA San Andreas Android 2.00, armeabi-v7a)
+ * Streams player/camera/nearby vehicles+peds/clock/weather to the UE "GTABridge" plugin over UDP at 30 Hz.
+ * Read-only: no hooks, no memory writes. Symbols are resolved through AML (aml->GetSym).
+ * Target: 127.0.0.1:7777 by default, or one line "ip:port" in /sdcard/GTABridge/target.txt
+ */
+#include <amlmod.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <android/log.h>
+#include "gtabridge_protocol.h"
+
+MYMOD(net.gtabridge.sender, GTA Bridge Sender, 1.0.0, Claude)
+NEEDGAME(com.rockstargames.gtasa)
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "GTABridge", __VA_ARGS__)
+
+typedef void* (*FindPlayerPed_t)(int);
+typedef void* (*FindPlayerVehicle_t)(int, int);
+typedef void* (*GetByHandle_t)(int);
+
+static FindPlayerPed_t     pFindPlayerPed;
+static FindPlayerVehicle_t pFindPlayerVehicle;
+static GetByHandle_t       pGetPed, pGetVehicle;
+static void **ppPedPool, **ppVehPool;
+static void *pTheCamera;
+static uint8_t *pHours, *pMinutes, *pWeatherOld, *pWeatherNew;
+static float   *pWeatherBlend;
+
+static bool Resolve()
+{
+    void* lib = aml->GetLibHandle("libGTASA.so");
+    if (!lib) return false;
+    #define SYM(T, name) (T)aml->GetSym(lib, name)
+    pFindPlayerPed     = SYM(FindPlayerPed_t,     "_Z13FindPlayerPedi");
+    pFindPlayerVehicle = SYM(FindPlayerVehicle_t, "_Z17FindPlayerVehicleib");
+    pGetPed            = SYM(GetByHandle_t,       "_ZN6CPools6GetPedEi");
+    pGetVehicle        = SYM(GetByHandle_t,       "_ZN6CPools10GetVehicleEi");
+    ppPedPool          = SYM(void**,   "_ZN6CPools11ms_pPedPoolE");
+    ppVehPool          = SYM(void**,   "_ZN6CPools15ms_pVehiclePoolE");
+    pTheCamera         = SYM(void*,    "TheCamera");
+    pHours             = SYM(uint8_t*, "_ZN6CClock18ms_nGameClockHoursE");
+    pMinutes           = SYM(uint8_t*, "_ZN6CClock20ms_nGameClockMinutesE");
+    pWeatherOld        = SYM(uint8_t*, "_ZN8CWeather14OldWeatherTypeE");
+    pWeatherNew        = SYM(uint8_t*, "_ZN8CWeather14NewWeatherTypeE");
+    pWeatherBlend      = SYM(float*,   "_ZN8CWeather18InterpolationValueE");
+    return pFindPlayerPed && pFindPlayerVehicle && pGetPed && pGetVehicle && ppPedPool && ppVehPool && pTheCamera &&
+           pHours && pMinutes && pWeatherOld && pWeatherNew && pWeatherBlend;
+}
+
+/* CEntity: +0x04 CSimpleTransform{pos[3],heading}, +0x14 CMatrix* (may be NULL).
+ * CMatrix: +0x00 right, +0x10 top(forward), +0x20 at(up), +0x30 pos. */
+static bool ReadXform(void* entity, GTAB_Xform* o)
+{
+    if (!entity) return false;
+    const uint8_t* e = (const uint8_t*)entity;
+    const uint8_t* m = *(const uint8_t* const*)(e + 0x14);
+    static const float defF[3] = {0, 1, 0}, defU[3] = {0, 0, 1};
+    const float *p, *f, *u;
+    if (m) { p = (const float*)(m + 0x30); f = (const float*)(m + 0x10); u = (const float*)(m + 0x20); }
+    else   { p = (const float*)(e + 0x04); f = defF; u = defU; }
+    for (int i = 0; i < 3; i++) { o->pos[i] = p[i]; o->fwd[i] = f[i]; o->up[i] = u[i]; }
+    return true;
+}
+
+/* CPool<T>: +0 objects, +4 byteMap (bit7 = free, low 7 bits = reuse counter), +8 size */
+struct Cand { float d2; int handle; };
+
+static int Nearest(void* pool, GetByHandle_t get, const float* c, Cand* out, int max)
+{
+    if (!pool) return 0;
+    const int n = *(int*)((uint8_t*)pool + 8);
+    const uint8_t* map = *(uint8_t**)((uint8_t*)pool + 4);
+    if (n <= 0 || n > 4096 || !map) return 0;
+    int cnt = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (map[i] & 0x80) continue;
+        const int h = (i << 8) | (map[i] & 0x7F);
+        GTAB_Xform x;
+        if (!ReadXform(get(h), &x)) continue;
+        const float dx = x.pos[0] - c[0], dy = x.pos[1] - c[1], dz = x.pos[2] - c[2];
+        const Cand cd = { dx * dx + dy * dy + dz * dz, h };
+        if (cnt < max) out[cnt++] = cd;
+        else { int w = 0; for (int k = 1; k < cnt; k++) if (out[k].d2 > out[w].d2) w = k;
+               if (cd.d2 < out[w].d2) out[w] = cd; }
+    }
+    return cnt;
+}
+
+static sockaddr_in LoadTarget()
+{
+    char buf[64] = "127.0.0.1:7777";
+    int fd = open("/sdcard/GTABridge/target.txt", O_RDONLY);
+    if (fd >= 0) { ssize_t r = read(fd, buf, sizeof(buf) - 1); close(fd); if (r > 0) buf[r] = 0; }
+    char ip[40]; int i = 0, port = 7777;
+    while (buf[i] && buf[i] != ':' && buf[i] != '\n' && buf[i] != '\r' && i < 39) { ip[i] = buf[i]; i++; }
+    ip[i] = 0;
+    if (buf[i] == ':') { port = 0; for (i++; buf[i] >= '0' && buf[i] <= '9'; i++) port = port * 10 + (buf[i] - '0'); }
+    sockaddr_in sa = {}; sa.sin_family = AF_INET; sa.sin_port = htons((uint16_t)port); sa.sin_addr.s_addr = inet_addr(ip);
+    LOG("target %s:%d", ip, port);
+    return sa;
+}
+
+static void* Worker(void*)
+{
+    for (int tries = 0; tries < 600 && !Resolve(); tries++) usleep(500000);
+    if (!Resolve()) { LOG("could not resolve libGTASA symbols, sender disabled"); return nullptr; }
+    const sockaddr_in dst = LoadTarget();
+    const int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) { LOG("socket() failed"); return nullptr; }
+
+    static uint8_t pkt[sizeof(GTAB_Header) + sizeof(GTAB_FrameBody) +
+                       GTAB_MAX_VEHICLES * sizeof(GTAB_Vehicle) + GTAB_MAX_PEDS * sizeof(GTAB_Ped)];
+    uint32_t seq = 0;
+    for (;;)
+    {
+        usleep(33000);
+        void* player = pFindPlayerPed(-1);
+        GTAB_Header* h = (GTAB_Header*)pkt;
+        GTAB_FrameBody* b = (GTAB_FrameBody*)(pkt + sizeof(*h));
+        GTAB_Xform px;
+        if (!ReadXform(player, &px)) continue;           // loading screen / no player yet
+
+        h->magic = GTAB_MAGIC; h->version = GTAB_VERSION; h->type = GTAB_PKT_FRAME; h->seq = seq++; h->timeMs = 0;
+        b->player = px;
+        if (!ReadXform(pTheCamera, &b->camera)) b->camera = px;
+        b->speed = 0; b->weatherBlend = *pWeatherBlend;
+        b->hour = *pHours; b->minute = *pMinutes; b->weatherOld = *pWeatherOld; b->weatherNew = *pWeatherNew;
+        b->playerInVehicle = pFindPlayerVehicle(-1, 0) != nullptr; b->reserved = 0;
+
+        Cand c[GTAB_MAX_PEDS > GTAB_MAX_VEHICLES ? GTAB_MAX_PEDS : GTAB_MAX_VEHICLES];
+        GTAB_Vehicle* v = (GTAB_Vehicle*)(b + 1);
+        int nv = Nearest(*ppVehPool, pGetVehicle, px.pos, c, GTAB_MAX_VEHICLES), k = 0;
+        for (int i = 0; i < nv; i++)
+        {
+            GTAB_Xform x; void* e = pGetVehicle(c[i].handle);
+            if (!ReadXform(e, &x)) continue;
+            v[k].id = (uint32_t)c[i].handle; v[k].model = *(uint16_t*)((uint8_t*)e + 0x26); v[k].flags = 0; v[k].x = x; k++;
+        }
+        b->vehicleCount = (uint8_t)k;
+        GTAB_Ped* p = (GTAB_Ped*)(v + k);
+        int np = Nearest(*ppPedPool, pGetPed, px.pos, c, GTAB_MAX_PEDS); k = 0;
+        for (int i = 0; i < np; i++)
+        {
+            GTAB_Xform x; void* e = pGetPed(c[i].handle);
+            if (!ReadXform(e, &x) || e == player) continue;
+            p[k].id = (uint32_t)c[i].handle; p[k].model = *(uint16_t*)((uint8_t*)e + 0x26); p[k].flags = 0;
+            p[k].pos[0] = x.pos[0]; p[k].pos[1] = x.pos[1]; p[k].pos[2] = x.pos[2];
+            p[k].heading = atan2f(-x.fwd[0], x.fwd[1]); k++;
+        }
+        b->pedCount = (uint8_t)k;
+        sendto(s, pkt, (uint8_t*)(p + k) - pkt, 0, (const sockaddr*)&dst, sizeof(dst));
+    }
+    return nullptr;
+}
+
+ON_MOD_LOAD()
+{
+    pthread_t th;
+    if (pthread_create(&th, nullptr, Worker, nullptr) == 0) pthread_detach(th);
+}

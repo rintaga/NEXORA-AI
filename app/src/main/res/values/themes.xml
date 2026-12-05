@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NexoraAI" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/nexora_primary</item>
+        <item name="colorPrimaryDark">@color/nexora_primary_dark</item>
+        <item name="colorAccent">@color/nexora_accent</item>
+        <item name="android:windowBackground">@color/nexora_bg</item>
+        <item name="android:statusBarColor">@color/nexora_surface</item>
+        <item name="android:navigationBarColor">@color/nexora_surface</item>
+    </style>
+</resources>

@@ -1,0 +1,81 @@
+name: Build NEXORA AI Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Debug & Release APK (ARM32 + ARM64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Check Release Signing Availability
+        id: check_signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.keystore"
+            echo "signing_available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signing_available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Release APK (if signing configured)
+        if: steps.check_signing.outputs.signing_available == 'true'
+        env:
+          NEXORA_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          NEXORA_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          NEXORA_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          NEXORA_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-ai-debug-apks
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK Artifact
+        if: steps.check_signing.outputs.signing_available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-ai-release-apks
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+
+      - name: Publish Build Summary
+        run: |
+          echo "## NEXORA AI Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Package**: \`com.nexora.ai\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **ABIs**: \`armeabi-v7a\` (ARM32), \`arm64-v8a\` (ARM64), \`universal\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release Signing**: ${{ steps.check_signing.outputs.signing_available }}" >> "$GITHUB_STEP_SUMMARY"
+          ls -lh app/build/outputs/apk/debug/ >> "$GITHUB_STEP_SUMMARY" || true

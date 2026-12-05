@@ -1,0 +1,10 @@
+{
+  "name": "nexora-search-backend",
+  "version": "1.0.0",
+  "description": "Lightweight Web Search proxy backend for NEXORA AI Android",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}

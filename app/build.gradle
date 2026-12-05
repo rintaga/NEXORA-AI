@@ -1,0 +1,102 @@
+plugins {
+    id 'com.android.application'
+}
+
+def nexoraProps = new Properties()
+def nexoraPropsFile = rootProject.file("nexora.properties")
+if (nexoraPropsFile.exists()) {
+    nexoraPropsFile.withInputStream { nexoraProps.load(it) }
+}
+def propOrEmpty = { String key, String fallback = "" ->
+    def v = nexoraProps.getProperty(key, fallback)
+    if (v == null) return fallback
+    v = v.trim()
+    if (v.startsWith("(") && v.endsWith(")")) return ""
+    return v.replace("\"", "\\\"")
+}
+
+android {
+    namespace 'com.nexora.ai'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.nexora.ai"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a"
+        }
+
+        buildConfigField "String", "DEFAULT_PROVIDER", "\"${propOrEmpty('NEXORA_PROVIDER', 'OpenAI-Compatible')}\""
+        buildConfigField "String", "DEFAULT_BASE_URL", "\"${propOrEmpty('NEXORA_BASE_URL', 'https://api.openai.com/v1')}\""
+        buildConfigField "String", "DEFAULT_MODELS", "\"${propOrEmpty('NEXORA_MODELS', 'gpt-4o-mini, gpt-4o, gemini-2.0-flash')}\""
+        buildConfigField "String", "DEFAULT_API_KEY", "\"${propOrEmpty('NEXORA_API_KEY', '')}\""
+        buildConfigField "String", "DEFAULT_SEARCH_ENDPOINT", "\"${propOrEmpty('NEXORA_SEARCH_ENDPOINT', '')}\""
+        buildConfigField "String", "DEFAULT_SEARCH_KEY", "\"${propOrEmpty('NEXORA_SEARCH_KEY', '')}\""
+    }
+
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv("NEXORA_KEYSTORE_PATH")
+            if (keystorePath != null && new File(keystorePath).exists()) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("NEXORA_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("NEXORA_KEY_ALIAS")
+                keyPassword System.getenv("NEXORA_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def keystorePath = System.getenv("NEXORA_KEYSTORE_PATH")
+            if (keystorePath != null && new File(keystorePath).exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include "armeabi-v7a", "arm64-v8a"
+            universalApk true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    packaging {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

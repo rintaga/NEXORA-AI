@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nexora_bg"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Provider AI"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinner_provider"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Base URL API"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/et_base_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://api.openai.com/v1"
+            android:inputType="textUri"
+            android:textColor="@color/nexora_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="10dp"
+            android:text="Model AI (pisahkan dengan koma untuk daftar cepat)"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/et_models"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="gpt-4o-mini, gpt-4o, gemini-2.0-flash"
+            android:textColor="@color/nexora_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="10dp"
+            android:text="API Key Pribadi (Disimpan Terenkripsi Android Keystore)"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/et_api_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Masukkan API Key..."
+            android:inputType="textPassword"
+            android:textColor="@color/nexora_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="Web Search Endpoint (Opsional: Tavily / Backend Proxy)"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/et_search_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://api.tavily.com/search"
+            android:inputType="textUri"
+            android:textColor="@color/nexora_text_primary" />
+
+        <EditText
+            android:id="@+id/et_search_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Search API Key (Terenkripsi)"
+            android:inputType="textPassword"
+            android:textColor="@color/nexora_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="Bahasa Suara (STT &amp; TTS)"
+            android:textColor="@color/nexora_text_secondary"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinner_voice_lang"
+            android:layout_width="match_parent"
+            android:layout_height="44dp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_auto_tts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="8dp"
+            android:text="Bacakan balasan AI secara otomatis (TTS)"
+            android:textColor="@color/nexora_text_primary" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_streaming"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="8dp"
+            android:text="Aktifkan Streaming Response (SSE)"
+            android:textColor="@color/nexora_text_primary" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_auto_terminal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="8dp"
+            android:text="Izinkan AI menjalankan Terminal otomatis"
+            android:textColor="@color/nexora_text_primary" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_use_termux_bridge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="8dp"
+            android:text="Gunakan Termux Bridge (127.0.0.1:8788) untuk Terminal AI"
+            android:textColor="@color/nexora_text_primary" />
+
+        <Button
+            android:id="@+id/btn_save_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Simpan Pengaturan" />
+    </LinearLayout>
+</ScrollView>
